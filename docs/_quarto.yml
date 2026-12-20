@@ -58,6 +58,7 @@ book:
       chapters:
         - advanced/inter-process-communication.qmd
         - advanced/trajectory-parameterization.qmd
+        - advanced/optimization.qmd
         - advanced/geometric-computing.qmd
         - advanced/advanced-more-topics.qmd
     - references.qmd

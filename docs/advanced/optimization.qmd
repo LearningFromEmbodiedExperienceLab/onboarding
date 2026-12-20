@@ -1,0 +1,277 @@
+# Optimization for robotics
+
+Move one joint from rest through **1 rad in 1 s** and stop. The
+[cubic from the previous chapter](trajectory-parameterization.qmd#piecewise-cubics-and-quintics)
+gives $q(t)=3t^2-2t^3$. For a joint with unit inertia, no gravity and no friction,
+the torque is $\tau=\ddot q=6-12t$. The motor can deliver only **4.5 N·m** in
+either direction. Can we keep the deadline?
+
+We will solve this at the [end of the chapter](#one-joint). Along the way, learn
+to read a sentence like *“We used multiple shooting to formulate a nonlinear
+program and solved it with IPOPT.”* Each term answers a different question.
+
+| Question | Choices you will see |
+|---|---|
+| What are we choosing? | One configuration (IK), or a sequence of states and controls (trajectory optimization) |
+| How do we represent motion with finite variables? | Single shooting, multiple shooting, collocation |
+| What mathematical problem results? | Often a quadratic program (QP) or a nonlinear program (NLP) |
+| How do we solve it? | General constrained methods such as SQP and interior-point methods, or methods that exploit the sequence of control decisions, such as iLQR and DDP |
+| How do we use the result? | Track a reference, or replan as new measurements arrive (MPC) |
+
+## Start with one pose
+
+In [inverse kinematics](../robotics-basics/case-study-ik-tracking.qmd#global-vs-differential-ik),
+choose joint coordinates $q$ to bring the tool as close as possible to a target $p$.
+
+$$
+\begin{aligned}
+\min_q \quad & \|\operatorname{FK}(q)-p\|^2\\
+\text{subject to}\quad & q_{\min}\le q\le q_{\max}.
+\end{aligned}
+$$
+
+The optimizer can change the **decision variables** $q$. The **objective** ranks
+candidate poses by squared position error. The **constraints** define the
+**feasible set** of poses we can accept.
+
+Imagine two perpendicular linear slides, so $\operatorname{FK}(q)=(q_1,q_2)$.
+Each blue circle connects poses of equal cost. Start at the target and expand
+the circle until it first touches the green box.
+
+![The closest feasible pose is (3, 1). The first slide has reached its upper limit.](../imgs/optimization/ik-contours.svg){width=500px fig-alt="The target at (4, 1) is outside the travel limits. A cost contour touches the feasible box at (3, 1)."}
+
+The upper limit on $q_1$ is **active** at the solution. The target is a **soft**
+goal here, so missing it by one unit is acceptable. Add the **hard equality**
+$\operatorname{FK}(q)=p$ and the same problem becomes **infeasible**. No pose
+satisfies all the constraints. Increasing the weight on a penalty still allows a
+trade-off.
+
+## Recognize the problem class
+
+| Class | Objective and constraints | Robot example |
+|---|---|---|
+| Linear program (LP) | Linear cost, affine constraints | Minimize peak contact force with linearized friction limits |
+| Quadratic program (QP) | Quadratic cost, affine constraints | Fit a differential IK step $J\Delta q\approx\Delta p$ with joint step limits |
+| Nonlinear program (NLP) | General nonlinear costs or constraints | Reach around an obstacle using the full arm kinematics |
+
+*Affine* means linear plus a constant. A QP with positive semidefinite cost
+Hessian is **convex**. Every local minimum is then global. For the slides, moving
+toward the best pose always helps. With rotating joints, FK contains sines and
+cosines. The cost can have several valleys, and different initial guesses can
+lead to different **local minima**. Try seeding an arm motion on opposite sides
+of an obstacle.
+
+## How a solver chooses a step
+
+Start at a guess, build a local model, take a step, and evaluate the original
+problem again. The methods differ in the information they use.
+
+- **Gradient descent** follows the negative gradient, the direction of steepest
+  local decrease in Euclidean distance. The step size determines how far to go.
+- **Newton's method** also uses the Hessian (second derivatives) to model curvature.
+  On a long, narrow valley, this lets it take different step sizes along different axes.
+- **Gauss–Newton** linearizes a vector of residuals using its **Jacobian** and
+  minimizes the squared length of that linear approximation. The
+  [damped IK step](../robotics-basics/case-study-ik-tracking.qmd#global-vs-differential-ik)
+  does this with an extra penalty on large steps.
+
+At the green dot above, the cost still decreases to the right. The joint limit
+blocks that step. The **Karush–Kuhn–Tucker (KKT) conditions** capture this balance
+for smooth, regular constrained optima. The point must be feasible, and constraint
+gradients weighted by **Lagrange multipliers** must balance the cost gradient.
+For inequalities written as $g\le 0$, multipliers are nonnegative and inactive
+limits have zero multiplier.
+
+Two families of methods turn these conditions into practical steps.
+
+- **Sequential quadratic programming (SQP)** builds a QP for the next step using
+  linearized constraints and a quadratic model of the Lagrangian (cost plus
+  multiplier-weighted constraints). Solve it, update the guess, and repeat.
+- **Interior-point methods** can represent inequalities using positive slack
+  variables. A logarithmic barrier makes it expensive for a slack to approach
+  zero. Reducing the barrier weight lets the solution approach an active limit.
+
+In code, **CasADi** can describe the model and compute derivatives. **IPOPT**
+implements an interior-point method for NLPs. **SNOPT** uses SQP. **OSQP**
+solves convex QPs. These [tools](../references.qmd#optimization) play different
+roles even when they appear in the same project.
+
+## From one pose to optimal control
+
+A pose tells us where to end up. **Optimal control** asks what inputs to apply
+over time, given how the system moves. For our joint the state is
+$x_k=(q_k,v_k)$, the input is $u_k=\tau_k$, and one step of
+[dynamics](../robotics-basics/kinematics-vs-dynamics.qmd)
+is $x_{k+1}=F_h(x_k,u_k)$ for step length $h$.
+
+For a fixed initial state and a horizon of $N$ steps, we choose $N+1$ states
+and $N$ controls. A common **trajectory optimization** problem looks like this.
+
+$$
+\begin{aligned}
+\min_{x,\,u} \quad
+  & \phi(x_N)+\sum_{k=0}^{N-1}h\,\ell(x_k,u_k)\\
+\text{subject to}\quad
+  & x_{k+1}=F_h(x_k,u_k),\\
+  & g(x_k,u_k)\le 0,\\
+  & x_0=x_{\mathrm{start}},\quad x_N=x_{\mathrm{goal}}.
+\end{aligned}
+$$
+
+Read it from the bottom up. We require arrival at rest, $x_N=(1,0)$, and bound
+each torque. The dynamics link neighboring states, so accelerating now changes
+how much braking we need later. Among feasible motions, minimize the **running
+cost** $\ell=\tau^2$, a measure of effort. With a fixed endpoint we can set
+the **terminal cost** $\phi=0$. If a small miss is acceptable, replace the
+terminal equality with a penalty on the final error.
+
+One solve gives a nominal motion from one start. Replaying the torques **open
+loop** ignores disturbances. A **feedback** controller uses the measured state
+to correct them. The [PPO example](../reinforcement-learning/ppo-diagnostics.qmd)
+also seeks high return over time, learning a policy from sampled rollouts. Here
+we explicitly use a dynamics model to plan a motion.
+
+## Shooting and collocation
+
+How do we turn continuous motion into finitely many numbers for a solver?
+This step is called **transcription**. The key choice is which states the
+solver gets to move independently.
+
+| Method | Decision variables | How dynamics enter |
+|---|---|---|
+| Single shooting | Controls | Simulate from the initial state to the end. |
+| Multiple shooting | Controls and segment start states | Simulate each segment and require its end to match the next start. |
+| Direct collocation | State and control values at selected times | Fit piecewise polynomials and require their slopes to match the dynamics at collocation points. |
+
+**Change the first torque** below. We start with four quarter-second commands
+$[4,4,-4,-4]$ and hold all other decision variables fixed. The plots show what
+happens to velocity *before the solver takes another step*.
+
+```{=html}
+<div id="transcription-demo" class="border rounded bg-light p-3 my-3">
+  <label for="first-torque" class="w-100">First torque <output for="first-torque" class="fw-bold"></output>
+    <input id="first-torque" class="d-block w-100 my-2" type="range" min="0" max="8" value="6" step="0.5">
+  </label>
+  <div class="small">Velocity (rad/s) for each method</div>
+  <svg class="d-block w-100" role="img" aria-label="Velocity against time for single shooting, multiple shooting and collocation"></svg>
+  <div class="small" aria-live="polite"></div>
+</div>
+```
+
+In single shooting the change propagates to the end. With two shots, the
+second starts at its own velocity, leaving a **gap** at the join. For collocation
+we keep the velocity knots fixed and use straight lines between them. The
+first slope now disagrees with $\dot v=\tau$. Set the torque back to 4 to
+close the gap and restore the slope.
+
+More variables can make a problem easier. A matching constraint only involves
+neighboring segments, so most entries of its Jacobian are zero. A **sparse**
+solver can skip work on those zeros. Single shooting uses fewer variables,
+but the last state can depend on every earlier control.
+
+## iLQR and DDP {#ilqr-and-ddp}
+
+There is another way to exploit this time structure. Imagine the joint is
+moving too fast halfway through. How much should we brake now, knowing we
+can still brake later?
+
+For linear dynamics, quadratic costs and no additional constraints, the
+**linear quadratic regulator (LQR)** answers this by working backward from
+the terminal cost. At each step it summarizes the best remaining cost as a
+quadratic function of the current state. This **Riccati recursion** gives a
+feedback gain for each step.
+
+**Iterative LQR (iLQR)** repeats that idea around a candidate trajectory for
+a nonlinear system.
+
+1. **Roll out** a guess for the controls through the nonlinear dynamics.
+2. **Work backward.** Linearize the dynamics and approximate costs to second
+   order along the rollout. Compute a feedforward correction $d_k$ and a
+   feedback gain $K_k$ at each step.
+3. **Roll forward** with the new command
+   $u_k^{\mathrm{new}}=u_k+\alpha d_k+K_k(x_k^{\mathrm{new}}-x_k)$.
+   The first correction changes the plan. The second adjusts for where the
+   new rollout actually went. Try smaller $\alpha$ if the cost fails to drop.
+4. Repeat around the improved trajectory until the changes are small.
+
+**Differential dynamic programming (DDP)** also keeps second derivatives of
+the **dynamics** in the backward pass. Those terms vanish for our linear joint.
+For a multi-link arm, they capture additional curvature at extra computation cost.
+
+**Which route fits?** Consider iLQR or DDP when rollouts are cheap and costs
+describe the task well. Standard versions need extensions for hard bounds and
+terminal equalities. For the exact stop and torque limits here, a constrained
+QP is straightforward. Add nonlinear arm dynamics and obstacle clearance and
+a direct transcription with SQP or IPOPT is a natural starting point.
+
+## One joint under a torque limit {#one-joint}
+
+Return to the one-second move. For this ideal joint the cubic already minimizes
+integrated squared torque with unrestricted continuous control. Now let the
+controller update just **four times** over duration $T$. Holding each torque
+constant for $h=T/4$ gives an exact update.
+
+$$
+\begin{aligned}
+q_{k+1}&=q_k+h v_k+\tfrac12 h^2\tau_k,\\
+v_{k+1}&=v_k+h\tau_k.
+\end{aligned}
+$$
+
+Try the **torque limit** first, then give the joint more **time**. The two
+staircase torque profiles solve the same four-step QP with and without the bound.
+
+```{=html}
+<div id="joint-demo" class="border rounded bg-light p-3 my-3">
+  <div class="d-flex flex-column flex-sm-row gap-sm-4 mb-2">
+    <label for="torque-limit" class="w-100">Torque limit <output for="torque-limit" class="fw-bold"></output>
+      <input id="torque-limit" class="d-block w-100 my-2" type="range" min="2" max="8" value="4.5" step="0.1">
+    </label>
+    <label for="move-time" class="w-100">Duration <output for="move-time" class="fw-bold"></output>
+      <input id="move-time" class="d-block w-100 my-2" type="range" min="0.7" max="1.6" value="1" step="0.05">
+    </label>
+  </div>
+  <div class="small d-flex flex-wrap gap-2 gap-sm-3 mb-1 fw-semibold">
+    <span style="color:#b25306">┄ Cubic</span>
+    <span style="color:#185fbf">╌ No bound</span>
+    <span style="color:#00765b">━ Bounded</span>
+    <span style="color:#b02a37">··· Limits</span>
+  </div>
+  <div class="small" aria-live="polite"></div>
+  <svg class="d-block w-100" role="img" aria-label="Joint position, velocity and torque over time for the cubic, unbounded four-step and bounded four-step plans"></svg>
+</div>
+<script src="../assets/js/optimization.js" defer></script>
+```
+
+At 1 s the best four commands without a bound are $[4.8,1.6,-1.6,-4.8]$.
+Clipping them to ±4.5 reaches only **0.94375 rad**. Re-optimizing gives
+$[4.5,2.5,-2.5,-4.5]$. The joint pushes harder in the middle and stops exactly
+at **1 rad**.
+
+**Try 3.9 N·m.** Even accelerating at the limit for half the time and braking
+at the limit for the rest covers only $\tau_{\max}T^2/4=0.975$ rad. This
+deadline is infeasible. Increasing $T$ to 1.05 s makes it feasible again.
+
+Run the same four-step problem with SciPy's **SLSQP**, an SQP solver. The
+script uses single shooting. Its four unknowns are torques, and the two
+equality constraints are the position and speed errors after rollout.
+
+```bash
+uv run --frozen --with scipy python scripts/trajectory_optimization_demo.py
+```
+
+## From a plan to a robot
+
+For an arm, replace the scalar update with a dynamics model, add joint and
+torque limits, and constrain tool position with FK. A
+[spline](trajectory-parameterization.qmd#b-splines) can supply the initial guess.
+
+[Check the terminal error, peak torque and clearance between knots. A trajectory
+can clear an obstacle at every knot and still collide between them.]{.common-bug-warning}
+
+Replay the controls in a finer simulation. To respond to disturbances, track
+the reference with feedback or use **model predictive control (MPC)**. Measure
+the state, solve over a moving horizon, apply the first command, and repeat.
+Shifting the previous solution forward gives a **warm start** for the next solve.
+
+For the derivations, see [Trajectory optimization in *Underactuated Robotics*](https://underactuated.mit.edu/trajopt.html).

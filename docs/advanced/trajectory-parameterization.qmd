@@ -204,3 +204,7 @@ u(t) trapezoid  →  u ∈ [0,1]  →  q(t) = spline(u(t))
 The demo prints position/velocity samples for a joint-space B-spline with a
 trapezoidal $u(t)$ — the pattern you would plug into
 [The simulation loop](../robotics-basics/the-simulation-loop.qmd#the-simulation-loop) at control rate.
+
+What if that smooth motion requires more torque than the motor can deliver?
+[Optimization for robotics](optimization.qmd) takes the same
+point-to-point move and plans it with a torque limit.

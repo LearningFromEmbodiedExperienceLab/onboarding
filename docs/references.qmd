@@ -109,6 +109,17 @@ Curated **official** links for standards, install guides, and APIs cited in this
 | OpenCV camera coords | [calib3d — camera models](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html) |
 | trimesh | [trimesh.org](https://trimesh.org/) |
 
+## Optimization and optimal control {#optimization}
+
+| Topic | Link |
+|---|---|
+| Trajectory optimization, iLQR and DDP | [Tedrake, Underactuated Robotics](https://underactuated.mit.edu/trajopt.html) |
+| Modeling, derivatives and optimal control | [CasADi documentation](https://web.casadi.org/docs/) |
+| Convex QP solver | [OSQP](https://osqp.org/docs/) |
+| Nonlinear solvers | [IPOPT](https://coin-or.github.io/Ipopt/), [SNOPT](https://ccom.ucsd.edu/~optimizers/solvers/snopt/) |
+| SQP example | [SciPy SLSQP](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-slsqp.html) |
+| Tutorial overview | [Optimization for robotics](advanced/optimization.qmd) |
+
 ## Geometry computing {#geometry-computing}
 
 | Topic | Link |

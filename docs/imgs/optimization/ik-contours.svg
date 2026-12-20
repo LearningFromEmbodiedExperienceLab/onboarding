@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 236" font-family="system-ui, sans-serif" font-size="17" fill="#26384b">
+  <title>Inverse kinematics for two perpendicular slides</title>
+  <desc>The target (4, 1) lies outside the feasible rectangle. The smallest circle around the target that touches the rectangle meets its right edge at (3, 1).</desc>
+  <rect x="50" y="40" width="240" height="160" fill="#e4f4ef" stroke="#087960" stroke-width="2"/>
+  <clipPath id="plot"><rect x="50" y="8" width="438" height="192"/></clipPath>
+  <g clip-path="url(#plot)" fill="none" stroke="#90b5df" stroke-width="1.4">
+    <circle cx="370" cy="120" r="40"/>
+    <circle cx="370" cy="120" r="80" stroke="#185fbf" stroke-width="2"/>
+    <circle cx="370" cy="120" r="120"/>
+    <circle cx="370" cy="120" r="160"/>
+    <circle cx="370" cy="120" r="200"/>
+  </g>
+  <path d="M50 10V200H485" fill="none" stroke="#526579" stroke-width="1.5"/>
+  <path d="M290 120H370V200" fill="none" stroke="#526579" stroke-dasharray="4 4"/>
+  <g text-anchor="end">
+    <text x="34" y="24">q₂</text>
+    <text x="38" y="46">2</text>
+    <text x="38" y="126">1</text>
+    <text x="38" y="206">0</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="290" y="222">3</text>
+    <text x="370" y="222">4</text>
+    <text x="470" y="222">q₁</text>
+  </g>
+  <circle cx="290" cy="120" r="6" fill="#087960"/>
+  <path d="M364 114L376 126M364 126L376 114" stroke="#185fbf" stroke-width="3"/>
+  <g font-weight="600" paint-order="stroke" stroke-width="5" stroke-linejoin="round">
+    <text x="68" y="68" fill="#08634e" stroke="#e4f4ef">Feasible set</text>
+    <text x="276" y="126" fill="#08634e" stroke="#e4f4ef" text-anchor="end">Optimum</text>
+    <text x="384" y="126" fill="#185fbf" stroke="white">Target</text>
+  </g>
+</svg>

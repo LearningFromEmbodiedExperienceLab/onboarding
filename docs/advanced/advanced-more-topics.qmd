@@ -9,6 +9,8 @@ Placeholder for further **Advanced** chapters. Already in this part:
 
 - [Inter-process communication](inter-process-communication.qmd#inter-process-communication)
 - [Trajectory parameterization](trajectory-parameterization.qmd#trajectory-parameterization)
+- [Optimization for robotics](optimization.qmd) (optimal control,
+  trajectory optimization, iLQR and DDP)
 - [Geometric computing](geometric-computing.qmd#geometric-computing) (explicit vs implicit
   shape, normals, rays, marching cubes)
 
